@@ -87,7 +87,13 @@ void RelayDit::release_vram() noexcept {
 void RelayDit::ensure_restored(cudaStream_t stream) {
   if (!heap_.is_parked()) return;
   clear_graph_cache();
-  heap_.restore(stream);
+  // Restore only the resident prefix. A whole-heap restore drops the host shadow
+  // for the streamed tail (host_valid_from becomes k_no_tail), so the ring piece
+  // rebuild below would have no host range to copy from.
+  const std::size_t keep_bytes =
+      resident_blocks_ < arch_.depth ? blocks_[static_cast<std::size_t>(resident_blocks_)].heap_offset
+                                     : heap_.used_bytes();
+  heap_.set_resident(keep_bytes, stream, resident_blocks_ < arch_.depth ? HostPin::tail : HostPin::unpinned);
   for (int i = 0; i < resident_blocks_; ++i) {
     const BlockLayout& blk = blocks_[static_cast<std::size_t>(i)];
     if (!blk.f16_ranges.empty()) {
